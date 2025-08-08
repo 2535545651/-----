@@ -10,6 +10,9 @@ document.addEventListener('DOMContentLoaded', function() {
     let energyFilter = 'all';
     let allowCompleted = false;
 
+    // 目标数据管理
+    let goals = [];
+
     // DOM元素
     const taskNameInput = document.getElementById('taskName');
     const taskTypeSelect = document.getElementById('taskType');
@@ -46,16 +49,30 @@ document.addEventListener('DOMContentLoaded', function() {
     const completedTasksList = document.getElementById('completedTasksList');
     const completedCountSpan = document.getElementById('completedCount');
 
+    // 目标管理DOM元素
+    const goalNameInput = document.getElementById('goalName');
+    const goalDeadlineInput = document.getElementById('goalDeadline');
+    const goalPrioritySelect = document.getElementById('goalPriority');
+    const addGoalBtn = document.getElementById('addGoalBtn');
+    const goalsList = document.getElementById('goalsList');
+    const goalCountSpan = document.getElementById('goalCount');
+    const toggleAddGoalFormBtn = document.getElementById('toggleAddGoalForm');
+    const addGoalForm = document.getElementById('addGoalForm');
+
     // 初始化
     init();
 
     function init() {
         // 从localStorage加载任务
         loadTasks();
+        // 从localStorage加载目标
+        loadGoals();
         // 渲染任务列表
         renderActiveTasks();
         // 更新已完成任务列表
         renderCompletedTasks();
+        // 渲染目标列表
+        renderGoals();
         // 更新耗时统计
         updateTimeStatistics();
         // 初始化事件监听
@@ -148,6 +165,28 @@ document.addEventListener('DOMContentLoaded', function() {
     function initEventListeners() {
         // 添加任务按钮
         addTaskBtn.addEventListener('click', addTask);
+
+        // 添加目标按钮
+        addGoalBtn.addEventListener('click', addGoal);
+        
+        // 添加目标表单展开/收起功能
+        toggleAddGoalFormBtn.addEventListener('click', function() {
+            const icon = this.querySelector('i');
+            
+            if (addGoalForm.classList.contains('hidden')) {
+                // 展开表单
+                addGoalForm.classList.remove('hidden');
+                icon.classList.remove('fa-chevron-down');
+                icon.classList.add('fa-chevron-up');
+                this.title = '收起添加目标表单';
+            } else {
+                // 收起表单
+                addGoalForm.classList.add('hidden');
+                icon.classList.remove('fa-chevron-up');
+                icon.classList.add('fa-chevron-down');
+                this.title = '展开添加目标表单';
+            }
+        });
 
         // 任务时长选择 - 优化版本
         taskDurationSelect.addEventListener('change', function() {
@@ -610,8 +649,19 @@ document.addEventListener('DOMContentLoaded', function() {
 
 
         saveTasks();
+        
+        // 更新所有相关路径的完成状态
+        goals.forEach(goal => {
+            goal.paths.forEach((path, pathIndex) => {
+                if (path.associatedTasks.includes(id)) {
+                    updatePathCompletionStatus(goal.id, pathIndex);
+                }
+            });
+        });
+        
         renderActiveTasks();
         renderCompletedTasks();
+        renderGoals(); // 更新目标列表以反映任务状态变化
         updateTimeStatistics(); // 更新耗时统计
         updateDrawButtonState();
     }
@@ -912,8 +962,19 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         saveTasks();
+        
+        // 更新所有相关路径的完成状态
+        goals.forEach(goal => {
+            goal.paths.forEach((path, pathIndex) => {
+                if (path.associatedTasks.includes(currentTask.id)) {
+                    updatePathCompletionStatus(goal.id, pathIndex);
+                }
+            });
+        });
+        
         renderActiveTasks();
         renderCompletedTasks();
+        renderGoals(); // 更新目标列表以反映任务完成状态
         updateTimeStatistics(); // 更新耗时统计
 
         // 重置当前任务
@@ -929,5 +990,396 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // 显示完成提示
         showNotification('任务已完成！🎉');
+    }
+
+    // ==================== 目标管理功能 ====================
+
+    // 加载目标数据
+    function loadGoals() {
+        try {
+            const savedGoals = localStorage.getItem('chaosPlannerGoals');
+            if (savedGoals) {
+                goals = JSON.parse(savedGoals);
+            } else {
+                goals = [];
+            }
+        } catch (error) {
+            console.error('Failed to load goals from localStorage:', error);
+            goals = [];
+        }
+    }
+
+    // 保存目标数据
+    function saveGoals() {
+        try {
+            localStorage.setItem('chaosPlannerGoals', JSON.stringify(goals));
+        } catch (error) {
+            console.error('Failed to save goals to localStorage:', error);
+        }
+    }
+
+    // 添加目标
+    function addGoal() {
+        const name = goalNameInput.value.trim();
+        const deadline = goalDeadlineInput.value;
+        const priority = goalPrioritySelect.value;
+
+        if (!name) {
+            alert('请输入目标名称');
+            return;
+        }
+
+        const newGoal = {
+            id: Date.now(),
+            name,
+            deadline,
+            priority,
+            paths: [], // 实现路径
+            createdAt: new Date().toISOString(),
+            completed: false
+        };
+
+        goals.push(newGoal);
+        saveGoals();
+        renderGoals();
+
+        // 清空输入框
+        goalNameInput.value = '';
+        goalDeadlineInput.value = '';
+        goalPrioritySelect.value = 'medium';
+
+        // 聚焦到目标名称输入框
+        goalNameInput.focus();
+
+        // 显示成功提示
+        showNotification(`目标"${name}"已添加！`);
+    }
+
+    // 渲染目标列表
+    function renderGoals() {
+        goalCountSpan.textContent = goals.length;
+
+        if (goals.length === 0) {
+            goalsList.innerHTML = `
+                <div class="text-center text-gray-500 py-8">
+                    <i class="fas fa-bullseye text-4xl mb-3 opacity-30"></i>
+                    <p>暂无目标，请添加目标开始规划</p>
+                </div>
+            `;
+            return;
+        }
+
+        // 将目标分组，每行显示2个
+        const goalRows = [];
+        for (let i = 0; i < goals.length; i += 2) {
+            goalRows.push(goals.slice(i, i + 2));
+        }
+        
+        goalsList.innerHTML = goalRows.map(row => `
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                ${row.map(goal => {
+                    // 计算目标完成进度
+                    const totalPaths = goal.paths.length;
+                    const completedPaths = goal.paths.filter(path => path.completed).length;
+                    const progress = totalPaths > 0 ? (completedPaths / totalPaths) * 100 : 0;
+                    
+                    // 计算剩余天数
+                    const daysLeft = goal.deadline ? Math.ceil((new Date(goal.deadline) - new Date()) / (1000 * 60 * 60 * 24)) : null;
+                    
+                    return `
+                        <div class="bg-white border border-gray-200 rounded-lg p-4 shadow-sm hover:shadow-md transition duration-300">
+                            <div class="flex justify-between items-start mb-3">
+                                <div class="flex-1">
+                                    <h4 class="font-medium text-gray-800 mb-1">${goal.name}</h4>
+                                    <div class="flex flex-wrap gap-2 mb-2">
+                                        <span class="px-2 py-1 ${goal.priority === 'high' ? 'bg-red-100 text-red-800' : goal.priority === 'medium' ? 'bg-yellow-100 text-yellow-800' : 'bg-green-100 text-green-800'} text-xs font-medium rounded-full">${goal.priority === 'high' ? '高' : goal.priority === 'medium' ? '中' : '低'}优先级</span>
+                                        ${goal.deadline ? `<span class="px-2 py-1 ${daysLeft < 0 ? 'bg-red-100 text-red-800' : daysLeft <= 7 ? 'bg-yellow-100 text-yellow-800' : 'bg-blue-100 text-blue-800'} text-xs font-medium rounded-full">${daysLeft < 0 ? '已逾期' : daysLeft === 0 ? '今天截止' : `${daysLeft}天后截止`}</span>` : ''}
+                                        <span class="px-2 py-1 bg-purple-100 text-purple-800 text-xs font-medium rounded-full">${totalPaths}个路径</span>
+                                    </div>
+                                    <div class="w-full bg-gray-200 rounded-full h-2 mb-2">
+                                        <div class="bg-orange-500 h-2 rounded-full transition-all duration-300" style="width: ${progress}%"></div>
+                                    </div>
+                                    <p class="text-xs text-gray-500">进度: ${completedPaths}/${totalPaths} (${Math.round(progress)}%)</p>
+                                </div>
+                                <div class="flex space-x-1 ml-4">
+                                    <button class="add-path p-1.5 text-blue-500 hover:text-blue-600 hover:bg-blue-50 rounded-full transition duration-300" data-id="${goal.id}" title="添加路径">
+                                        <i class="fas fa-plus text-sm"></i>
+                                    </button>
+                                    <button class="edit-goal p-1.5 text-gray-500 hover:text-orange-500 hover:bg-orange-50 rounded-full transition duration-300" data-id="${goal.id}" title="编辑目标">
+                                        <i class="fas fa-edit text-sm"></i>
+                                    </button>
+                                    <button class="delete-goal p-1.5 text-gray-500 hover:text-red-500 hover:bg-red-50 rounded-full transition duration-300" data-id="${goal.id}" title="删除目标">
+                                        <i class="fas fa-trash-alt text-sm"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            <!-- 路径列表 -->
+                            <div class="paths-container">
+                                ${goal.paths.length > 0 ? (() => {
+                                    // 将路径分组，每行显示2个
+                                    const pathRows = [];
+                                    for (let i = 0; i < goal.paths.length; i += 2) {
+                                        pathRows.push(goal.paths.slice(i, i + 2));
+                                    }
+                                    
+                                    return pathRows.map(row => `
+                                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                                            ${row.map((path, pathIndex) => {
+                                                const actualPathIndex = pathRows.slice(0, pathRows.indexOf(row)).reduce((acc, r) => acc + r.length, 0) + row.indexOf(path);
+                                                
+                                                                                                 return `
+                                                     <div class="path-item bg-gray-50 border border-gray-200 rounded-lg p-2">
+                                                         <div class="flex justify-between items-center mb-2">
+                                                             <div class="flex items-center space-x-2">
+                                                                 <h5 class="font-medium text-gray-700 text-sm">${path.name}</h5>
+                                                                 <span class="text-xs px-1.5 py-0.5 rounded-full ${path.completed ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}">
+                                                                     ${path.completed ? '✓' : '○'}
+                                                                 </span>
+                                                             </div>
+                                                             <div class="flex space-x-1">
+                                                                 <button class="add-associated-task p-1 text-blue-500 hover:text-blue-600 hover:bg-blue-50 rounded-full transition duration-300" data-goal-id="${goal.id}" data-path-index="${actualPathIndex}" title="添加关联任务">
+                                                                     <i class="fas fa-plus text-xs"></i>
+                                                                 </button>
+                                                                 <button class="edit-path p-1 text-gray-500 hover:text-blue-500 hover:bg-blue-50 rounded-full transition duration-300" data-goal-id="${goal.id}" data-path-index="${actualPathIndex}" title="编辑路径">
+                                                                     <i class="fas fa-edit text-xs"></i>
+                                                                 </button>
+                                                                 <button class="delete-path p-1 text-gray-500 hover:text-red-500 hover:bg-red-50 rounded-full transition duration-300" data-goal-id="${goal.id}" data-path-index="${actualPathIndex}" title="删除路径">
+                                                                     <i class="fas fa-trash-alt text-xs"></i>
+                                                                 </button>
+                                                             </div>
+                                                         </div>
+                                                         
+                                                         <!-- 关联任务列表 -->
+                                                         <div class="mb-1">
+                                                             ${path.associatedTasks.length > 0 ? path.associatedTasks.map(taskId => {
+                                                                 const task = tasks.find(t => t.id === taskId);
+                                                                 return task ? `
+                                                                     <div class="flex items-center justify-between bg-white border border-gray-200 rounded px-2 py-1 mb-1">
+                                                                         <span class="text-xs text-gray-700 truncate">${task.name}</span>
+                                                                         <span class="text-xs ${task.completed || task.completedToday ? 'text-green-600' : 'text-gray-500'} ml-2">${task.completed || task.completedToday ? '✓' : '○'}</span>
+                                                                     </div>
+                                                                 ` : '';
+                                                             }).join('') : '<p class="text-xs text-gray-500 text-center py-1">暂无关联任务</p>'}
+                                                         </div>
+                                                     </div>
+                                                 `;
+                                            }).join('')}
+                                        </div>
+                                    `).join('');
+                                })() : '<p class="text-sm text-gray-500 text-center py-2">暂无实现路径，点击"+"添加路径</p>'}
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        `).join('');
+
+        // 添加事件监听
+        goalsList.querySelectorAll('.add-path').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const goalId = parseInt(this.dataset.id);
+                addPath(goalId);
+            });
+        });
+
+        goalsList.querySelectorAll('.edit-goal').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const goalId = parseInt(this.dataset.id);
+                editGoal(goalId);
+            });
+        });
+
+        goalsList.querySelectorAll('.delete-goal').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const goalId = parseInt(this.dataset.id);
+                deleteGoal(goalId);
+            });
+        });
+
+        // 路径相关事件
+        goalsList.querySelectorAll('.edit-path').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const goalId = parseInt(this.dataset.goalId);
+                const pathIndex = parseInt(this.dataset.pathIndex);
+                editPath(goalId, pathIndex);
+            });
+        });
+
+        goalsList.querySelectorAll('.delete-path').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const goalId = parseInt(this.dataset.goalId);
+                const pathIndex = parseInt(this.dataset.pathIndex);
+                deletePath(goalId, pathIndex);
+            });
+        });
+
+        goalsList.querySelectorAll('.add-associated-task').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const goalId = parseInt(this.dataset.goalId);
+                const pathIndex = parseInt(this.dataset.pathIndex);
+                showTaskSelector(goalId, pathIndex);
+            });
+        });
+
+
+    }
+
+    // 添加路径
+    function addPath(goalId) {
+        const pathName = prompt('请输入路径名称:');
+        if (!pathName) return;
+        
+        const goalIndex = goals.findIndex(goal => goal.id === goalId);
+        if (goalIndex === -1) return;
+
+        const newPath = {
+            id: Date.now(),
+            name: pathName,
+            associatedTasks: [], // 关联的任务ID列表
+            completed: false
+        };
+
+        goals[goalIndex].paths.push(newPath);
+        saveGoals();
+        renderGoals();
+        
+        showNotification(`路径"${pathName}"已添加！`);
+    }
+
+    // 编辑目标
+    function editGoal(goalId) {
+        const goalIndex = goals.findIndex(goal => goal.id === goalId);
+        if (goalIndex === -1) return;
+
+        const goal = goals[goalIndex];
+        
+        // 填充表单
+        goalNameInput.value = goal.name;
+        goalDeadlineInput.value = goal.deadline;
+        goalPrioritySelect.value = goal.priority;
+
+        // 删除原目标
+        goals.splice(goalIndex, 1);
+        saveGoals();
+        renderGoals();
+
+        // 聚焦到目标名称输入框
+        goalNameInput.focus();
+    }
+
+    // 删除目标
+    function deleteGoal(goalId) {
+        if (confirm('确定要删除这个目标吗？')) {
+            goals = goals.filter(goal => goal.id !== goalId);
+            saveGoals();
+            renderGoals();
+        }
+    }
+
+    // 编辑路径
+    function editPath(goalId, pathIndex) {
+        const goalIndex = goals.findIndex(goal => goal.id === goalId);
+        if (goalIndex === -1) return;
+
+        const path = goals[goalIndex].paths[pathIndex];
+        
+        const newName = prompt('请输入新的路径名称:', path.name);
+        if (!newName) return;
+        
+        goals[goalIndex].paths[pathIndex].name = newName;
+        
+        saveGoals();
+        renderGoals();
+        
+        showNotification('路径已更新！');
+    }
+
+    // 删除路径
+    function deletePath(goalId, pathIndex) {
+        if (confirm('确定要删除这个路径吗？')) {
+            const goalIndex = goals.findIndex(goal => goal.id === goalId);
+            if (goalIndex === -1) return;
+
+            goals[goalIndex].paths.splice(pathIndex, 1);
+            saveGoals();
+            renderGoals();
+        }
+    }
+
+    // 更新路径完成状态
+    function updatePathCompletionStatus(goalId, pathIndex) {
+        const goalIndex = goals.findIndex(goal => goal.id === goalId);
+        if (goalIndex === -1) return;
+
+        const path = goals[goalIndex].paths[pathIndex];
+        const allTasksCompleted = path.associatedTasks.every(taskId => {
+            const task = tasks.find(t => t.id === taskId);
+            return task && (task.completed || task.completedToday);
+        });
+
+        goals[goalIndex].paths[pathIndex].completed = allTasksCompleted;
+        saveGoals();
+    }
+
+    // 显示任务选择器
+    function showTaskSelector(goalId, pathIndex) {
+        const availableTasks = tasks.filter(task => 
+            (task.type === 'oneTime' && !task.completed) || 
+            (task.type === 'recurring' && !task.completedToday)
+        );
+
+        if (availableTasks.length === 0) {
+            alert('没有可用的任务，请先添加任务到任务池');
+            return;
+        }
+
+        // 创建任务选择对话框
+        const dialog = document.createElement('div');
+        dialog.className = 'fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50';
+        dialog.innerHTML = `
+            <div class="bg-white rounded-lg p-6 max-w-md w-full mx-4 max-h-96 overflow-y-auto">
+                <h3 class="text-lg font-medium text-gray-800 mb-4">选择关联任务</h3>
+                <div class="space-y-2">
+                    ${availableTasks.map(task => `
+                        <label class="flex items-center space-x-3 p-2 hover:bg-gray-50 rounded cursor-pointer">
+                            <input type="checkbox" value="${task.id}" class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded">
+                            <div class="flex-1">
+                                <p class="text-sm font-medium text-gray-700">${task.name}</p>
+                                <p class="text-xs text-gray-500">${task.duration}分钟 · ${task.category}</p>
+                            </div>
+                        </label>
+                    `).join('')}
+                </div>
+                <div class="flex justify-end space-x-3 mt-4">
+                    <button class="cancel-select px-4 py-2 text-gray-600 hover:text-gray-800">取消</button>
+                    <button class="confirm-select px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600">确认</button>
+                </div>
+            </div>
+        `;
+
+        document.body.appendChild(dialog);
+
+        // 事件处理
+        dialog.querySelector('.cancel-select').addEventListener('click', function() {
+            document.body.removeChild(dialog);
+        });
+
+        dialog.querySelector('.confirm-select').addEventListener('click', function() {
+            const selectedTaskIds = Array.from(dialog.querySelectorAll('input[type="checkbox"]:checked'))
+                .map(checkbox => parseInt(checkbox.value));
+
+            if (selectedTaskIds.length > 0) {
+                const goalIndex = goals.findIndex(goal => goal.id === goalId);
+                if (goalIndex !== -1) {
+                    goals[goalIndex].paths[pathIndex].associatedTasks = selectedTaskIds;
+                    saveGoals();
+                    renderGoals();
+                    showNotification('关联任务已添加！');
+                }
+            }
+
+            document.body.removeChild(dialog);
+        });
     }
 });
